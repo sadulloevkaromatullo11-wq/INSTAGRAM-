@@ -1,0 +1,16 @@
+{
+  "name": "mini-instagram",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Telegram Mini App — Mini Instagram",
+  "scripts": {
+    "install:all": "npm install --prefix backend && npm install --prefix frontend",
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
+    "build": "npm run build --prefix frontend",
+    "start": "npm run build --prefix frontend && npm start --prefix backend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
