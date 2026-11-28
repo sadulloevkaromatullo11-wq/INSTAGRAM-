@@ -7,8 +7,31 @@ export const rootDir = path.join(here, '..')
 export const dataDir = path.join(rootDir, 'data')
 export const uploadsDir = path.join(rootDir, 'uploads')
 
-export const postgresUrl = process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_PRISMA_URL || ''
+function cleanPostgresUrl(raw) {
+  const value = String(raw || '').trim()
+  if (!value) return ''
+  try {
+    const url = new URL(value)
+    url.searchParams.delete('channel_binding')
+    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+    if (!local) url.searchParams.set('sslmode', 'require')
+    return url.toString()
+  } catch {
+    return value.replace(/([?&])channel_binding=[^&]*/g, '$1').replace(/[?&]$/, '')
+  }
+}
+
+function firstEnv(...names) {
+  for (const name of names) {
+    const value = cleanPostgresUrl(process.env[name])
+    if (value) return value
+  }
+  return ''
+}
+
+export const postgresUrl = firstEnv('POSTGRES_URL', 'DATABASE_URL', 'NEON_DATABASE_URL', 'POSTGRES_PRISMA_URL')
 export const usePostgres = Boolean(postgresUrl)
+export const dbName = !usePostgres ? 'sqlite' : postgresUrl.includes('neon.tech') ? 'neon' : 'postgres'
 
 if (!process.env.VERCEL) {
   fs.mkdirSync(dataDir, { recursive: true })
@@ -260,12 +283,13 @@ export async function initDb() {
   if (usePostgres) {
     if (!pg) {
       const postgres = (await import('postgres')).default
+      const local = /localhost|127\.0\.0\.1/.test(postgresUrl)
       pg = postgres(postgresUrl, {
         max: 1,
         prepare: false,
-        ssl: postgresUrl.includes('localhost') ? false : 'require',
+        ssl: local ? false : 'require',
         idle_timeout: 20,
-        connect_timeout: 10,
+        connect_timeout: 30,
       })
     }
     for (const statement of postgresSchema) await pg.unsafe(statement)
@@ -279,6 +303,13 @@ export async function initDb() {
     sqlite.exec('PRAGMA busy_timeout = 3000')
   }
   sqlite.exec(sqliteSchema)
+}
+
+export async function closeDb() {
+  if (!pg) return
+  const current = pg
+  pg = null
+  await current.end({ timeout: 5 })
 }
 
 export function n(value) {
@@ -359,7 +390,7 @@ export async function findUser(key) {
     const byId = await db.prepare('SELECT * FROM users WHERE id = ?').get(Number(key))
     if (byId) return byId
   }
-  return db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(String(key))
+  return db.prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?)').get(String(key))
 }
 
 export async function unlinkUpload(url) {

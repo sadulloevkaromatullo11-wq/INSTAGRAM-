@@ -8,7 +8,7 @@ import rateLimit from 'express-rate-limit'
 import multer from 'multer'
 import { cacheClear, cacheGet, cacheSet, initCache } from './cache.js'
 import { auth, createSession, demoAllowed, upsertTelegramUser, validateInitData } from './auth.js'
-import { db, findUser, initDb, mapPost, n, publicUser, purgeExpiredStories, rootDir, unlinkUpload, uploadsDir, usePostgres, userBrief } from './db.js'
+import { db, dbName, findUser, initDb, mapPost, n, publicUser, purgeExpiredStories, rootDir, unlinkUpload, uploadsDir, userBrief } from './db.js'
 import { parseTags, saveAvatar, saveUpload } from './media.js'
 import { pushNotification } from './notify.js'
 import { seed } from './seed.js'
@@ -78,8 +78,9 @@ app.use(async (req, res, next) => {
 app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }))
 app.use('/api', limit(180))
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, name: 'mini-instagram', db: usePostgres ? 'postgres' : 'sqlite' })
+app.get('/api/health', async (_req, res) => {
+  await db.prepare('SELECT 1 AS ok').get()
+  res.json({ ok: true, name: 'mini-instagram', db: dbName })
 })
 
 app.post('/api/auth', asyncHandler(async (req, res) => {
@@ -585,7 +586,7 @@ if (!process.env.VERCEL) {
   const users = n((await db.prepare('SELECT COUNT(*) AS c FROM users').get()).c)
   const posts = n((await db.prepare('SELECT COUNT(*) AS c FROM posts').get()).c)
   app.listen(port, () => {
-    console.log(`API http://localhost:${port} · корбарон ${users} · постҳо ${posts}`)
+    console.log(`API http://localhost:${port} · ${dbName} · корбарон ${users} · постҳо ${posts}`)
   })
   startBot()
 }
